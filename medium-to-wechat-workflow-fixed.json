@@ -1,0 +1,309 @@
+{
+  "name": "Medium to WeChat 工作流",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger-1",
+      "name": "定时触发器",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "medium_author",
+              "value": "your-author-name"
+            },
+            {
+              "name": "check_hours",
+              "value": "24"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-config-1",
+      "name": "设置配置",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://medium.com/@{{ $json.medium_author }}/feed",
+        "options": {}
+      },
+      "id": "rss-read-1",
+      "name": "RSS读取",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [],
+          "dateTime": [
+            {
+              "value1": "={{ $json.pubDate }}",
+              "operation": "after",
+              "value2": "={{ new Date(Date.now() - 24*60*60*1000).toISOString() }}"
+            }
+          ],
+          "number": [],
+          "string": []
+        }
+      },
+      "id": "filter-new-1",
+      "name": "筛选新文章",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        860,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.link }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "fetch-content-1",
+      "name": "获取完整内容",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1060,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "extractionValues": {
+          "article_title": {
+            "cssSelector": "h1",
+            "returnValue": "text"
+          },
+          "article_content": {
+            "cssSelector": "article",
+            "returnValue": "text"
+          }
+        }
+      },
+      "id": "extract-content-1",
+      "name": "提取内容",
+      "type": "n8n-nodes-base.htmlExtract",
+      "typeVersion": 1,
+      "position": [
+        1260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 处理翻译和格式化\nconst items = $input.all();\nconst results = [];\n\nfor (const item of items) {\n  const originalData = $('RSS读取').all().find(rss => rss.json.link === item.json.link);\n  \n  const result = {\n    original_title: originalData ? originalData.json.title : '未知标题',\n    original_link: originalData ? originalData.json.link : '',\n    original_content: item.json.article_content || '',\n    content_preview: (item.json.article_content || '').substring(0, 200) + '...',\n    pub_date: originalData ? originalData.json.pubDate : new Date().toISOString(),\n    ready_for_translation: true\n  };\n  \n  results.push(result);\n}\n\nreturn results;"
+      },
+      "id": "prepare-translation-1",
+      "name": "准备翻译",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "jsonBody": "={\n  \"model\": \"gpt-3.5-turbo\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"你是专业的英中翻译，特别擅长科技和商业内容。请将以下英文文章翻译成中文，保持原文风格，并适合微信公众号发布。\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"请翻译以下文章：\\n\\n标题：{{ $json.original_title }}\\n\\n内容：{{ $json.original_content }}\\n\\n请提供：1. 中文标题 2. 中文正文 3. 简短摘要\"\n    }\n  ],\n  \"max_tokens\": 3000,\n  \"temperature\": 0.3\n}",
+        "options": {}
+      },
+      "id": "translate-openai-1",
+      "name": "OpenAI翻译",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 处理翻译结果\nconst items = $input.all();\nconst results = [];\n\nfor (const item of items) {\n  const originalData = $('准备翻译').first().json;\n  const translationResponse = item.json.choices[0].message.content;\n  \n  // 简单解析翻译结果\n  const lines = translationResponse.split('\\n').filter(line => line.trim());\n  \n  const result = {\n    chinese_title: lines.find(line => line.includes('标题') || line.includes('题目')) || '翻译文章',\n    chinese_content: translationResponse,\n    original_title: originalData.original_title,\n    original_link: originalData.original_link,\n    summary: '这是一篇来自Medium的翻译文章',\n    formatted_content: `${translationResponse}\\n\\n---\\n原文链接：${originalData.original_link}\\n翻译时间：${new Date().toLocaleDateString('zh-CN')}\\n\\n#Medium翻译 #AI翻译`,\n    ready_for_wechat: true\n  };\n  \n  results.push(result);\n}\n\nreturn results;"
+      },
+      "id": "format-wechat-1",
+      "name": "格式化微信内容",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1860,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "-1001234567890",
+        "text": "=📰 新文章已翻译完成\\n\\n🔤 原标题：{{ $json.original_title }}\\n🔡 中文标题：{{ $json.chinese_title }}\\n🔗 原文链接：{{ $json.original_link }}\\n\\n翻译内容已准备好，请手动发布到微信公众号。",
+        "additionalFields": {}
+      },
+      "id": "telegram-notify-1",
+      "name": "Telegram通知",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        2060,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "定时触发器": {
+      "main": [
+        [
+          {
+            "node": "设置配置",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "设置配置": {
+      "main": [
+        [
+          {
+            "node": "RSS读取",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS读取": {
+      "main": [
+        [
+          {
+            "node": "筛选新文章",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "筛选新文章": {
+      "main": [
+        [
+          {
+            "node": "获取完整内容",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "获取完整内容": {
+      "main": [
+        [
+          {
+            "node": "提取内容",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "提取内容": {
+      "main": [
+        [
+          {
+            "node": "准备翻译",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "准备翻译": {
+      "main": [
+        [
+          {
+            "node": "OpenAI翻译",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI翻译": {
+      "main": [
+        [
+          {
+            "node": "格式化微信内容",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "格式化微信内容": {
+      "main": [
+        [
+          {
+            "node": "Telegram通知",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0,
+  "updatedAt": "2024-01-01T00:00:00.000Z",
+  "versionId": "1"
+}

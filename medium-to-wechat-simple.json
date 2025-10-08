@@ -1,0 +1,173 @@
+{
+  "name": "Medium转微信-简化版",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 12
+            }
+          ]
+        }
+      },
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ],
+      "id": "1"
+    },
+    {
+      "parameters": {
+        "url": "https://medium.com/@your-author/feed"
+      },
+      "name": "RSS Feed Read",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [
+        460,
+        300
+      ],
+      "id": "2"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.link }}"
+      },
+      "name": "HTTP Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        680,
+        300
+      ],
+      "id": "3"
+    },
+    {
+      "parameters": {
+        "extractionValues": {
+          "title": {
+            "cssSelector": "h1"
+          },
+          "content": {
+            "cssSelector": "article"
+          }
+        }
+      },
+      "name": "HTML Extract",
+      "type": "n8n-nodes-base.htmlExtract",
+      "typeVersion": 1,
+      "position": [
+        900,
+        300
+      ],
+      "id": "4"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "translated_title",
+              "value": "=翻译：{{ $json.title }}"
+            },
+            {
+              "name": "translated_content",
+              "value": "={{ $json.content }}"
+            },
+            {
+              "name": "original_link",
+              "value": "={{ $('RSS Feed Read').first().json.link }}"
+            }
+          ]
+        }
+      },
+      "name": "Set Translation",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.2,
+      "position": [
+        1120,
+        300
+      ],
+      "id": "5"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "YOUR_CHAT_ID",
+        "text": "=新文章待翻译：\\n\\n标题：{{ $json.translated_title }}\\n\\n原文链接：{{ $json.original_link }}\\n\\n请手动翻译并发布到微信公众号。"
+      },
+      "name": "Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        1340,
+        300
+      ],
+      "id": "6"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "RSS Feed Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Feed Read": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "HTML Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML Extract": {
+      "main": [
+        [
+          {
+            "node": "Set Translation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Translation": {
+      "main": [
+        [
+          {
+            "node": "Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
